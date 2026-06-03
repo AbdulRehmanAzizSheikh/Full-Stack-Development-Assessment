@@ -1,11 +1,14 @@
 import { Router } from "express";
 import createAccount from "../controllers/auth/createAccount.js";
 import login from "../controllers/auth/login.js";
+import logoutUser from "../controllers/auth/logout.js";
+import isAuthenticated from "../middlewares/auth.js";
 
 const router = Router();
 
-// Postman me hit karne ke liye route
-router.post("/create-account", createAccount);
-router.post("/login", login);
+// Auth routes
+router.post("/create-account", createAccount); // Register
+router.post("/login", login); // Login
+router.post("/logout", isAuthenticated, logoutUser); // Logout
 
 export default router;

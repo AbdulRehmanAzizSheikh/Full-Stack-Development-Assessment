@@ -4,6 +4,7 @@ import nodemailer from "nodemailer";
 // 1. CREATE TEAM
 export const createTeam = async (req, res) => {
   const { name, description } = req.body;
+  const userId = req.user.id;
 
   if (!name || name.trim() === "") {
     return res
@@ -12,9 +13,16 @@ export const createTeam = async (req, res) => {
   }
 
   try {
+    // Start transaction to create team and add owner as member
     const newTeam = await pool.query(
-      "INSERT INTO teams (name, description) VALUES ($1, $2) RETURNING id, name, description, created_at, updated_at",
-      [name.trim(), description ? description.trim() : null],
+      "INSERT INTO teams (name, description, owner_id) VALUES ($1, $2, $3) RETURNING id, name, description, created_at, updated_at",
+      [name.trim(), description ? description.trim() : null, userId],
+    );
+
+    // Add the creator as the first member (owner)
+    await pool.query(
+      "INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)",
+      [newTeam.rows[0].id, userId, 'owner']
     );
 
     res.status(201).json({
@@ -129,34 +137,28 @@ export const inviteTeamMember = async (req, res) => {
 // 7. JOIN TEAM (Invite Accept Framework)
 export const joinTeam = async (req, res) => {
   const { teamId, email } = req.body;
-  const loggedInUserEmail = req.user.email; // Jo banda logged in hai uski email
-  const loggedInUserId = req.user.id; // Jo banda logged in hai uski ID
+  const loggedInUserEmail = req.user.email;
+  const loggedInUserId = req.user.id;
+  const client = await pool.connect();
 
-  // Validation
   if (!teamId || !email) {
-    return res
-      .status(400)
-      .json({ message: "teamId aur email dono bhejna lazmi hai bhai!" });
+    return res.status(400).json({ message: "teamId aur email dono bhejna lazmi hai bhai!" });
   }
 
-  // Security Check: Kya logged-in banda wahi hai jise invite kiya tha?
   if (loggedInUserEmail !== email) {
-    return res
-      .status(403)
-      .json({
-        message:
-          "Bhai ghalat scene hai, yeh invite tumhaari is email ke liye nahi hai!",
-      });
+    return res.status(403).json({ message: "Bhai ghalat scene hai, yeh invite tumhaari is email ke liye nahi hai!" });
   }
 
   try {
-    // 1. Check karo ke kya team_invites table me yeh entry moojood hai?
-    const inviteCheck = await pool.query(
-      "SELECT * FROM team_invites WHERE teamId = $1 AND email = $2",
+    await client.query('BEGIN');
+
+    const inviteCheck = await client.query(
+      "SELECT * FROM team_invites WHERE team_id = $1 AND email = $2",
       [teamId, email],
     );
 
     if (inviteCheck.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res
         .status(404)
         .json({
@@ -165,25 +167,22 @@ export const joinTeam = async (req, res) => {
         });
     }
 
-    // 2. Sab sahi hai! Bande ko team_members table me insert karo (Default empty permissions array ke sath)
-    await pool.query(
-      "INSERT INTO team_members (teamId, userId, permissions) VALUES ($1, $2, $3)",
-      [teamId, loggedInUserId, "{}"], // Khali array default daal diya
+    await client.query(
+      "INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)",
+      [teamId, loggedInUserId, 'member'],
     );
 
-    // 3. KAAM KHATAM! Ab team_invites se is row ko wipe out (DELETE) maro
-    await pool.query(
-      "DELETE FROM team_invites WHERE teamId = $1 AND email = $2",
+    await client.query(
+      "DELETE FROM team_invites WHERE team_id = $1 AND email = $2",
       [teamId, email],
     );
 
-    // 4. Safai Part 2: Agar us bande ki notifications table me koi entry thi, to use bhi uda do ya read kar do
-    // Hum direct delete maar dete hain taake kachra saaf rahe
-    await pool.query(
-      "DELETE FROM notifications WHERE userId = $1 AND type = 'TEAM_INVITE' AND data->>'teamId' = $2",
+    await client.query(
+      "DELETE FROM notifications WHERE user_id = $1 AND type = 'TEAM_INVITE' AND data->>'teamId' = $2",
       [loggedInUserId, teamId.toString()],
     );
 
+    await client.query('COMMIT');
     res
       .status(200)
       .json({
@@ -235,14 +234,21 @@ export const getTeamById = async (req, res) => {
 export const updateTeam = async (req, res) => {
   const { id } = req.params;
   const { name, description } = req.body;
+  const userId = req.user.id;
 
   if (!name || name.trim() === "") {
-    return res
-      .status(400)
-      .json({ message: "Team ka naam khali nahi chhor sakte." });
+    return res.status(400).json({ message: "Team ka naam khali nahi chhor sakte." });
   }
 
   try {
+    // Authorization Check
+    const teamCheck = await pool.query("SELECT owner_id FROM teams WHERE id = $1", [id]);
+    if (teamCheck.rows.length === 0) return res.status(404).json({ message: "Team nahi mili." });
+
+    if (teamCheck.rows[0].owner_id !== userId) {
+      return res.status(403).json({ message: "Sirf team ka owner hi isey update kar sakta hai!" });
+    }
+
     const updatedTeam = await pool.query(
       "UPDATE teams SET name = $1, description = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING *",
       [name.trim(), description ? description.trim() : null, id],
@@ -267,7 +273,17 @@ export const updateTeam = async (req, res) => {
 // 5. DELETE TEAM
 export const deleteTeam = async (req, res) => {
   const { id } = req.params;
+  const userId = req.user.id;
+
   try {
+    // Authorization Check
+    const teamCheck = await pool.query("SELECT owner_id FROM teams WHERE id = $1", [id]);
+    if (teamCheck.rows.length === 0) return res.status(404).json({ message: "Team nahi mili." });
+
+    if (teamCheck.rows[0].owner_id !== userId) {
+      return res.status(403).json({ message: "Sirf team ka owner hi isey delete kar sakta hai!" });
+    }
+
     const deletedTeam = await pool.query(
       "DELETE FROM teams WHERE id = $1 RETURNING *",
       [id],

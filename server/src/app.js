@@ -8,10 +8,17 @@ import passport from "passport";
 import "./config/passport.js";
 import session from "express-session";
 import teamRoutes from "./routes/teamRoutes.js";
+import taskRoutes from "./routes/taskRoutes.js";
+import cors from "cors";
 
 dotenv.config();
 const app = express();
-const PORT = process.env.PORT;
+
+// Middleware
+app.use(cors({
+  origin: process.env.FRONTEND_URL || "http://localhost:3000",
+  credentials: true
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -30,6 +37,7 @@ app.use(
       maxAge: 30 * 24 * 60 * 60 * 1000,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
     },
   }),
 );
@@ -37,12 +45,24 @@ app.use(
 app.use(passport.initialize());
 app.use(passport.session());
 
+// Routes
 app.get("/", (req, res) => {
-  res.json({ message: "Bismillah! Backend server chal raha hai." });
+  res.json({ message: "Backend server successfully running! 🚀" });
 });
 
 app.use("/api/auth", authRoutes);
-
 app.use("/api/teams", teamRoutes);
+app.use("/api/tasks", taskRoutes);
+
+// Health check
+app.get("/health", (req, res) => {
+  res.json({ status: "OK", timestamp: new Date() });
+});
+
+// Error handling middleware
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ message: "Internal server error" });
+});
 
 export default app;

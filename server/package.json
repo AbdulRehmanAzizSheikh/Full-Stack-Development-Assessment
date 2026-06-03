@@ -1,7 +1,7 @@
 {
   "name": "backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "Team Task Manager Backend",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
@@ -14,6 +14,7 @@
   "type": "module",
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "cors": "^2.8.5",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "express-session": "^1.19.0",
@@ -21,6 +22,8 @@
     "nodemailer": "^8.0.10",
     "passport": "^0.7.0",
     "passport-local": "^1.0.0",
-    "pg": "^8.21.0"
+    "pg": "^8.21.0",
+    "connect-pg-simple": "^10.2.2"
   }
 }
+
