@@ -1,2 +1,8 @@
-server/.env
-server/node_modules
+# Project root for Team Task Manager
+
+# .gitignore
+node_modules/
+.env
+.DS_Store
+dist/
+build/
